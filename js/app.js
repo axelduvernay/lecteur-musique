@@ -356,7 +356,7 @@ function placer(conteneur, anime = true) {
 function activer(conteneur, bouton, anime) {
   for (const b of conteneur.querySelectorAll('button[aria-pressed]')) b.setAttribute('aria-pressed', b === bouton);
   placer(conteneur, anime);
-  bouton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (conteneur.scrollHeight > conteneur.clientHeight + 1) bouton.scrollIntoView({ block: 'nearest' });
 }
 
 const replacer = () => {
@@ -442,14 +442,22 @@ function majCompte() {
 
 function choisirVue(nouvelle, anime = true) {
   vue = nouvelle;
+  majCompteurs(); // avant de placer la capsule : le nombre change la largeur du bouton
   activer($('vues'), $('vues').querySelector(`[data-vue="${CSS.escape(vue)}"]`), anime);
   $('vue-titre').textContent = nomVue(vue);
   $('btn-modifier').hidden = vue === 'tout' || vue === 'favoris';
   if (anime) rejouer($('tete-textes'), 'change');
   placer($('tri'), false);
-  majCompteurs();
   majCompte();
   afficherListe(true);
+}
+
+// Selon la taille de l'écran, c'est la liste qui défile ou la page entière.
+const defilement = () => $('defilant').scrollTop + scrollY;
+function remonter() {
+  $('defilant').scrollTop = 0;
+  const haut = $('vues').getBoundingClientRect().top + scrollY - 16;
+  if (scrollY > haut) scrollTo(0, haut);
 }
 
 function afficherListe(anime) {
@@ -457,10 +465,10 @@ function afficherListe(anime) {
   const toutes = pistesVue(vue);
   resultat = cherche ? toutes.filter((p) => p.cle.includes(cherche)) : toutes;
 
+  remonter(); // avant de vider la liste, sinon la position lue est fausse
   $('liste').replaceChildren();
   lignes.clear();
   affiches = 0;
-  $('defilant').scrollTop = 0;
   ajouterLignes(anime && !calme);
 
   const vide = $('liste-vide');
@@ -560,9 +568,18 @@ $('recherche').addEventListener('input', () => {
   frappe = setTimeout(() => afficherListe(false), 140);
 });
 
-new IntersectionObserver((entrees) => {
-  if (entrees.some((e) => e.isIntersecting) && affiches < resultat.length) ajouterLignes(false);
-}, { root: $('defilant'), rootMargin: '900px' }).observe($('sentinelle'));
+// La suite de la liste arrive quand sa fin approche. Observer à nouveau après chaque ajout
+// redonne la position : même un saut tout en bas finit de charger.
+for (const root of [$('defilant'), null]) {
+  const guetteur = new IntersectionObserver((entrees) => {
+    if (!entrees.some((e) => e.isIntersecting) || affiches >= resultat.length) return;
+    if (root && root.scrollHeight <= root.clientHeight) return; // ici, c'est la page qui défile
+    ajouterLignes(false);
+    guetteur.unobserve($('sentinelle'));
+    guetteur.observe($('sentinelle'));
+  }, { root, rootMargin: '900px' });
+  guetteur.observe($('sentinelle'));
+}
 
 $('liste').addEventListener('click', (e) => {
   const rangee = e.target.closest('.rangee');
@@ -685,7 +702,7 @@ async function copier(liste, emplacements) {
     majCompte();
     activer($('vues'), $('vues').querySelector(`[data-vue="${CSS.escape(vue)}"]`), false);
     // La liste affichée se complète, sauf si quelqu'un est en train de la parcourir.
-    if ((vue === 'tout' || vue === vueDe(liste)) && $('defilant').scrollTop < 40) afficherListe(false);
+    if ((vue === 'tout' || vue === vueDe(liste)) && defilement() < 40) afficherListe(false);
     sauver();
   };
 
@@ -742,6 +759,7 @@ function basculerFavori(id) {
   else favoris.delete(id);
   sauver();
   majCompteurs();
+  placer($('vues'));
 
   const ligne = lignes.get(id);
   if (ligne) {

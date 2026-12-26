@@ -41,7 +41,7 @@ Couche « source » commune, 2 implémentations choisies par détection (`'showD
   - Un morceau déjà présent (même nom, même taille, même contenu) n'est pas recopié : la liste le désigne (`morceaux`). Reprendre une copie interrompue = rajouter la même clé avec « Modifier ».
   - « Modifier » (à côté du nombre de morceaux) : renommer, ajouter un emplacement, supprimer. Supprimer une liste **n'efface aucun fichier** : elle passe dans `listesRetirees`, `admin.html` permet de la remettre.
 - **Liste** : titre, artiste, durée ; clic = lecture (clic sur le morceau en cours = pause) ; morceau en cours en orange + égaliseur animé ; cœur par ligne (au survol sur PC, toujours visible si favori ou sur écran tactile) ; recherche sans accents ; tri Titre / Artiste.
-- **Lecteur** : vinyle qui tourne, titre, artiste, barre de progression (clic ou glissement pour se déplacer), aléatoire · précédent · lecture/pause · suivant · favori, volume, « Ensuite : … ». Sous 860 px : barre flottante en bas.
+- **Lecteur** : vinyle qui tourne, titre, artiste, barre de progression (clic ou glissement pour se déplacer), aléatoire · précédent · lecture/pause · suivant · favori, volume, « Ensuite : … ». Petit écran ou Chrome zoomé : barre flottante en bas (voir Design).
 - **Aléatoire** : actif à chaque lancement. Un morceau ne repasse pas tant que tous les autres de la vue ne sont pas passés, **même d'un lancement à l'autre** et même après un clic sur un morceau (mémoire `tour` dans IndexedDB). À la fin d'un tour, les derniers morceaux entendus (jusqu'à 25, un tiers de la vue au plus) attendent le tour suivant. « Précédent » : morceau d'avant, ou début du morceau si plus de 3 s écoulées. « Lecture aléatoire » lance l'aléatoire sur la vue affichée.
 - La lecture porte sur la vue d'où elle a été lancée ; regarder l'autre vue ne change pas ce qui se joue.
 - **Niveaux égalisés** (PC seulement) : chaque morceau est mesuré une fois en LUFS, juste avant ou pendant sa première écoute (`js/niveau.js`, résultat gardé dans `meta`). Ceux qui dépassent −16 LUFS sont baissés d'autant (12 dB au plus) ; **rien n'est jamais amplifié**. Pas de réglage dans l'interface. Sur iPad, une page ne peut pas régler le volume : pas d'égalisation.
@@ -55,7 +55,10 @@ Couche « source » commune, 2 implémentations choisies par détection (`'showD
 - Polices : Newsreader (message d'accueil uniquement) + Inter 400/500/600.
 - Un seul bouton plein par écran. Cibles ≥ 44 px, texte de liste ≥ 16 px, bon contraste (utilisateur âgé).
 - Animations : courbes `--doux` et `--ressort` de `style.css` ; tout est coupé avec `prefers-reduced-motion`.
-- Mise en page à hauteur fixe (seule la liste défile) ; la carte du lecteur doit tenir entière jusqu'à 1366 × 650.
+- **Le Chrome de Rico est très zoomé** : la page voit un écran bien plus petit (1366 × 768 à 150 % ≈ 911 × 433). Rien ne doit être coupé, quel que soit le zoom ou le nombre de listes ; vérifier à 1366 × 650, 1093 × 520, 911 × 433, 781 × 371 et 683 × 325 avec 5 listes ou plus.
+  - Au-dessus de 1180 × 600 : hauteur fixe, seule la liste défile ; la carte du lecteur doit tenir entière jusqu'à 1366 × 650.
+  - En dessous (largeur ≤ 1180 ou hauteur ≤ 600) : la page entière défile, les vues passent à la ligne, la carte du lecteur reste collée à l'écran.
+  - Largeur ≤ 860, hauteur ≤ 600, ou ≤ 1180 × 680 : lecteur en barre fixée en bas (avec volume dès 700 px, et progression cliquable à la souris).
 - Français simple, aucun jargon.
 
 ## Hors périmètre
