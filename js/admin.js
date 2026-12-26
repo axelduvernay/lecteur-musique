@@ -22,6 +22,8 @@ async function afficher() {
   $('changer').hidden = source.type !== 'pc';
   $('rescanner').hidden = etat !== 'pret';
   $('masques').replaceChildren();
+  $('listes').replaceChildren();
+  $('zone-listes').hidden = true;
   $('aucun').hidden = true;
   if (etat !== 'pret') {
     $('resume').textContent = etat === 'autoriser'
@@ -38,25 +40,42 @@ async function afficher() {
   $('aucun').hidden = donnees.masques.length > 0;
 
   for (const id of donnees.masques) {
-    const li = document.createElement('li');
-    const texte = document.createElement('span');
-    texte.textContent = (meta[id] && meta[id][0]) || titreParDefaut(id);
-    const detail = document.createElement('small');
-    detail.textContent = presents.has(id) ? id : `${id} — fichier absent`;
-    texte.append(detail);
-    const bouton = document.createElement('button');
-    bouton.type = 'button';
-    bouton.textContent = 'Remettre';
-    bouton.addEventListener('click', async () => {
-      const frais = await lireDonnees(source);
-      frais.masques = frais.masques.filter((m) => m !== id);
-      await source.writeData(frais);
-      prevenir();
-      afficher();
-    });
-    li.append(texte, bouton);
-    $('masques').append(li);
+    ajouterLigne('masques', (meta[id] && meta[id][0]) || titreParDefaut(id),
+      presents.has(id) ? id : `${id} — fichier absent`,
+      (frais) => { frais.masques = frais.masques.filter((m) => m !== id); });
   }
+
+  $('zone-listes').hidden = !donnees.listesRetirees.length;
+  for (const { dossier, nom } of donnees.listesRetirees) {
+    const nombre = [...presents].filter((id) => id.startsWith(`${dossier}/`)).length;
+    ajouterLigne('listes', nom, `Dossier « ${dossier} » : ${nombre} morceau(x)`, (frais) => {
+      const liste = frais.listesRetirees.find((l) => l.dossier === dossier);
+      frais.listesRetirees = frais.listesRetirees.filter((l) => l !== liste);
+      if (liste) frais.listes.push(liste);
+    });
+  }
+}
+
+// Une ligne avec un bouton « Remettre », qui applique « remettre » aux données enregistrées.
+function ajouterLigne(ou, titre, detail, remettre) {
+  const li = document.createElement('li');
+  const texte = document.createElement('span');
+  texte.textContent = titre;
+  const petit = document.createElement('small');
+  petit.textContent = detail;
+  texte.append(petit);
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.textContent = 'Remettre';
+  bouton.addEventListener('click', async () => {
+    const frais = await lireDonnees(source);
+    remettre(frais);
+    await source.writeData(frais);
+    prevenir();
+    afficher();
+  });
+  li.append(texte, bouton);
+  $(ou).append(li);
 }
 
 $('autoriser').addEventListener('click', async () => {

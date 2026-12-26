@@ -16,7 +16,11 @@ Le cahier des charges complet est dans [CLAUDE.md](CLAUDE.md).
    une icône « Musique » apparaît sur le bureau.
 
 Les morceaux ajoutés plus tard dans le dossier apparaissent tout seuls au lancement suivant.
-Favoris, volume et vue sont enregistrés dans `.lecteur-data.json`, à la racine du dossier de musique.
+
+Pour la musique d'une clé USB : « + Nouvelle liste », choisir la ou les clés, « Créer la liste ». Les morceaux
+sont copiés dans un sous-dossier du dossier de musique ; la clé peut ensuite être retirée.
+
+Favoris, listes, volume et vue sont enregistrés dans `.lecteur-data.json`, à la racine du dossier de musique.
 
 ## Installation sur l'iPad (Safari)
 

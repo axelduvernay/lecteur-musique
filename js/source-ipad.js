@@ -1,7 +1,7 @@
 // Source « iPad » : Safari ne sait pas ouvrir un dossier. Les morceaux choisis sont
 // copiés dans le stockage privé du navigateur (OPFS), les données de l'app aussi.
 
-import { AUDIO } from './source-pc.js';
+import { AUDIO, nomDeDossier, nomInutilise } from './source-pc.js';
 
 const DOSSIER = 'musique';
 const FICHIER_DONNEES = 'lecteur-data.json';
@@ -82,17 +82,66 @@ export function creerSourceIPad() {
     },
 
     async listTracks() {
-      const noms = [];
-      for await (const [nom, element] of (await musique()).entries()) {
-        if (element.kind === 'file' && AUDIO.test(nom)) noms.push(nom);
-      }
-      return noms;
+      const ids = [];
+      const parcourir = async (repertoire, prefixe) => {
+        for await (const [nom, element] of repertoire.entries()) {
+          if (element.kind === 'directory') await parcourir(element, prefixe + nom + '/');
+          else if (AUDIO.test(nom)) ids.push(prefixe + nom);
+        }
+      };
+      await parcourir(await musique(), '');
+      return ids;
     },
 
     async getFile(id) {
-      const fichier = await (await (await musique()).getFileHandle(id)).getFile();
+      const parties = id.split('/');
+      const nom = parties.pop();
+      let repertoire = await musique();
+      for (const partie of parties) repertoire = await repertoire.getDirectoryHandle(partie);
+      const fichier = await (await repertoire.getFileHandle(nom)).getFile();
       if (fichier.type) return fichier;
       return fichier.slice(0, fichier.size, TYPES[id.split('.').pop().toLowerCase()] || '');
+    },
+
+    choisirEmplacement() {
+      return new Promise((ok) => {
+        const champ = document.createElement('input');
+        champ.type = 'file';
+        champ.multiple = true;
+        champ.accept = 'audio/*,.mp3,.m4a,.aac,.wav';
+        champ.hidden = true;
+        const rendre = () => {
+          const choisis = [...champ.files].filter(nomStocke);
+          champ.remove();
+          ok(!choisis.length ? null : {
+            nom: 'Morceaux choisis',
+            lister: async () => choisis.map((f) => ({ chemin: nomStocke(f), lire: async () => f })),
+          });
+        };
+        champ.addEventListener('change', rendre);
+        champ.addEventListener('cancel', rendre);
+        document.body.append(champ);
+        champ.click();
+      });
+    },
+
+    async creerDossier(nom) {
+      const repertoire = await musique();
+      const pris = new Set();
+      for await (const cle of repertoire.keys()) pris.add(cle);
+      const voulu = nomDeDossier(nom);
+      let libre = voulu;
+      for (let n = 2; pris.has(libre); n++) libre = `${voulu} (${n})`;
+      await repertoire.getDirectoryHandle(libre, { create: true });
+      return libre;
+    },
+
+    async ajouterFichier(dossier, chemin, fichier) {
+      navigator.storage.persist?.();
+      const repertoire = await (await musique()).getDirectoryHandle(dossier, { create: true });
+      const nom = await nomInutilise(repertoire, chemin);
+      await ecrire([DOSSIER, dossier], nom, fichier);
+      return `${dossier}/${nom}`;
     },
 
     async readData() {

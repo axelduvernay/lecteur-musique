@@ -48,6 +48,10 @@
         <span class="vue-nom">Tout</span>
         <span id="n-tout" class="vue-nombre">0</span>
       </button>
+      <button id="btn-plus" type="button" class="plus" aria-label="Nouvelle liste" title="Nouvelle liste">
+        <svg viewBox="0 0 24 24" class="trait" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="vue-nom">Nouvelle liste</span>
+      </button>
     </nav>
 
     <main class="bibliotheque">
@@ -55,7 +59,10 @@
       <div class="tete">
         <div id="tete-textes" class="tete-textes">
           <h2 id="vue-titre">Tous les morceaux</h2>
-          <p id="vue-compte"></p>
+          <div class="sous-titre">
+            <p id="vue-compte"></p>
+            <button id="btn-modifier" type="button" class="lien" hidden>Modifier</button>
+          </div>
         </div>
         <button id="btn-aleatoire" type="button" class="capsule plein">
           <svg viewBox="0 0 24 24" class="trait" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
@@ -148,6 +155,28 @@
     </section>
   </div>
 </div>
+
+<!-- Nouvelle liste, ou liste à modifier -->
+<dialog id="feuille" class="feuille" aria-labelledby="feuille-titre">
+  <form id="feuille-forme">
+    <h2 id="feuille-titre"></h2>
+    <p id="feuille-texte"></p>
+    <ul id="feuille-lieux"></ul>
+    <button id="feuille-choisir" type="button" class="choisir" autofocus>
+      <svg viewBox="0 0 24 24" class="trait" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span id="feuille-choisir-texte"></span>
+    </button>
+    <label class="champ">
+      <span>Nom de la liste</span>
+      <input id="feuille-nom" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="feuille-actions">
+      <button id="feuille-supprimer" type="button" class="lien">Supprimer</button>
+      <button id="feuille-annuler" type="button" class="capsule contour">Annuler</button>
+      <button id="feuille-valider" type="submit" class="capsule plein"></button>
+    </div>
+  </form>
+</dialog>
 
 <p id="avancement" class="avancement" role="status" hidden></p>
 <input id="import" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav" hidden>

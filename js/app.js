@@ -6,6 +6,7 @@ import { creerLecteur } from './lecteur.js';
 import { lireTags } from './tags.js';
 import { mesurerNiveau } from './niveau.js';
 import { lireDonnees, decrire } from './donnees.js';
+import { creerFeuille } from './feuille.js';
 
 const PRENOM = 'Rico';
 
@@ -17,16 +18,20 @@ const comparer = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
 
 const COEUR = '<svg viewBox="0 0 24 24" class="trait" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.5 8.2 3.4 5 6.6 5c2 0 3.5 1.1 5.4 3.2C13.9 6.1 15.4 5 17.4 5c3.2 0 5.1 3.2 3.9 6.3-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>';
 
+const LISTE = '<svg viewBox="0 0 24 24" class="trait" aria-hidden="true"><path d="M4 6h16M4 11.5h9M4 17h7"/><path d="M19.5 17.5V10"/><circle cx="17" cy="17.5" r="2.5"/></svg>';
+
 const source = creerSource();
 const estIPad = source.type === 'ipad';
 
 const pistes = new Map(); // id → { id, titre, artiste, duree, cle }
 let meta = {};            // id → [titre, artiste, durée, niveau sonore] lus dans les fichiers
-let donnees = { favoris: [], masques: [], volume: 0.8, vue: 'tout' };
+let donnees = { favoris: [], masques: [], listes: [], listesRetirees: [], nomOrigine: '', volume: 0.8, vue: 'tout' };
 let favoris = new Set();
 let masques = new Set();
 let etat = 'attente';
-let vue = 'tout';         // vue affichée : 'tout' ou 'favoris'
+let contenus = new Map(); // vue d'une liste ('origine' ou 'liste:dossier') → ses morceaux
+let horsJeu = new Set();  // morceaux des listes supprimées
+let vue = 'tout';         // vue affichée : 'tout', 'favoris', 'origine' ou 'liste:dossier'
 let vueJouee = 'tout';    // vue d'où la lecture a été lancée
 let tri = 'titre';
 
@@ -52,11 +57,39 @@ const ordres = {
   artiste: (a, b) => comparer(a.artiste, b.artiste) || comparer(a.titre, b.titre),
 };
 
+// Range chaque morceau dans sa liste, d'après le dossier où il se trouve.
+const vueDe = (liste) => `liste:${liste.dossier}`;
+
+function classer() {
+  const origine = new Set();
+  contenus = new Map([['origine', origine]]);
+  horsJeu = new Set();
+  const parDossier = new Map();
+  for (const liste of donnees.listes) {
+    const ids = new Set();
+    contenus.set(vueDe(liste), ids);
+    parDossier.set(liste.dossier, ids);
+  }
+  for (const liste of donnees.listesRetirees) if (!parDossier.has(liste.dossier)) parDossier.set(liste.dossier, horsJeu);
+  for (const id of pistes.keys()) (parDossier.get(id.split('/', 1)[0]) || origine).add(id);
+  for (const liste of donnees.listes) {
+    for (const id of liste.morceaux) {
+      if (!pistes.has(id)) continue;
+      contenus.get(vueDe(liste)).add(id);
+      horsJeu.delete(id);
+    }
+  }
+}
+
+const visible = (id) => !masques.has(id) && !horsJeu.has(id);
+const dansVue = (id, laquelle) => laquelle === 'tout'
+  || (laquelle === 'favoris' ? favoris.has(id) : !!contenus.get(laquelle)?.has(id));
+
 // Morceaux d'une vue, dans l'ordre du tri.
 function pistesVue(laquelle) {
   const liste = [];
   for (const p of pistes.values()) {
-    if (!masques.has(p.id) && (laquelle === 'tout' || favoris.has(p.id))) liste.push(p);
+    if (visible(p.id) && dansVue(p.id, laquelle)) liste.push(p);
   }
   return liste.sort(ordres[tri]);
 }
@@ -64,7 +97,7 @@ function pistesVue(laquelle) {
 // Ce que le lecteur a le droit de jouer : la vue d'où la lecture est partie.
 function idsJouables() {
   let liste = pistesVue(vueJouee);
-  if (!liste.length && vueJouee === 'favoris') {
+  if (!liste.length && vueJouee !== 'tout') {
     vueJouee = 'tout';
     liste = pistesVue('tout');
   }
@@ -113,6 +146,7 @@ async function charger() {
       pistes.set(id, p);
     }
     for (const id of Object.keys(meta)) if (!pistes.has(id)) delete meta[id];
+    classer();
     if (!tourRestaure) {
       tourRestaure = true;
       const tour = (await kv.lire('tour').catch(() => null)) || {};
@@ -123,7 +157,8 @@ async function charger() {
     return definirEtat(estIPad ? 'vide' : 'installer');
   }
 
-  vue = donnees.vue === 'favoris' ? 'favoris' : 'tout';
+  majListes();
+  vue = $('vues').querySelector(`[data-vue="${CSS.escape(donnees.vue)}"]`) ? donnees.vue : 'tout';
   $('volume').value = Math.round(donnees.volume * 100);
   appliquerVolume();
   if (lecteur.courant && !pistes.has(lecteur.courant)) lecteur.arreter();
@@ -161,7 +196,7 @@ async function indexer() {
   let lus = 0;
   for (const p of [...pistes.values()]) {
     if (moi !== passe) return;
-    if (estLu(p.id)) continue;
+    if (estLu(p.id) || !visible(p.id)) continue;
     await lireMeta(p);
     if (++lus % 40 === 0) {
       sauverMeta();
@@ -319,8 +354,9 @@ function placer(conteneur, anime = true) {
 }
 
 function activer(conteneur, bouton, anime) {
-  for (const b of conteneur.querySelectorAll('button')) b.setAttribute('aria-pressed', b === bouton);
+  for (const b of conteneur.querySelectorAll('button[aria-pressed]')) b.setAttribute('aria-pressed', b === bouton);
   placer(conteneur, anime);
+  bouton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 const replacer = () => {
@@ -358,15 +394,39 @@ function duree(secondes) {
 }
 
 function majCompteurs() {
-  let total = 0;
-  let aimes = 0;
-  for (const id of pistes.keys()) {
-    if (masques.has(id)) continue;
-    total++;
-    if (favoris.has(id)) aimes++;
+  const ids = [...pistes.keys()].filter(visible);
+  for (const bouton of $('vues').querySelectorAll('[data-vue]')) {
+    const nombre = ids.filter((id) => dansVue(id, bouton.dataset.vue)).length;
+    bouton.querySelector('.vue-nombre').textContent = nombre.toLocaleString('fr-FR');
   }
-  $('n-tout').textContent = total.toLocaleString('fr-FR');
-  $('n-favoris').textContent = aimes.toLocaleString('fr-FR');
+}
+
+const listeDe = (laquelle) => donnees.listes.find((l) => vueDe(l) === laquelle);
+const nomVue = (laquelle) => (laquelle === 'tout' ? 'Tous les morceaux'
+  : laquelle === 'favoris' ? 'Favoris'
+    : laquelle === 'origine' ? donnees.nomOrigine : listeDe(laquelle).nom);
+
+// Les listes, après « Tout ». La musique d'origine a la sienne dès qu'il en existe une autre.
+function majListes() {
+  for (const ancien of $('vues').querySelectorAll('.vue-liste')) ancien.remove();
+  if (!donnees.listes.length) return;
+  const vues = donnees.listes.map(vueDe);
+  if (contenus.get('origine').size) vues.unshift('origine');
+  for (const cle of vues) {
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'vue-liste';
+    bouton.dataset.vue = cle;
+    bouton.setAttribute('aria-pressed', cle === vue);
+    bouton.innerHTML = LISTE;
+    const nom = document.createElement('span');
+    nom.className = 'vue-nom';
+    nom.textContent = bouton.title = nomVue(cle);
+    const nombre = document.createElement('span');
+    nombre.className = 'vue-nombre';
+    bouton.append(nom, nombre);
+    $('btn-plus').before(bouton);
+  }
 }
 
 function majCompte() {
@@ -382,8 +442,9 @@ function majCompte() {
 
 function choisirVue(nouvelle, anime = true) {
   vue = nouvelle;
-  activer($('vues'), $('vues').querySelector(`[data-vue="${vue}"]`), anime);
-  $('vue-titre').textContent = vue === 'favoris' ? 'Favoris' : 'Tous les morceaux';
+  activer($('vues'), $('vues').querySelector(`[data-vue="${CSS.escape(vue)}"]`), anime);
+  $('vue-titre').textContent = nomVue(vue);
+  $('btn-modifier').hidden = vue === 'tout' || vue === 'favoris';
   if (anime) rejouer($('tete-textes'), 'change');
   placer($('tri'), false);
   majCompteurs();
@@ -407,7 +468,8 @@ function afficherListe(anime) {
   if (!resultat.length) {
     vide.textContent = toutes.length
       ? `Aucun morceau ne correspond à « ${$('recherche').value.trim()} ».`
-      : 'Aucun favori pour l’instant. Touchez le cœur à côté d’un morceau pour l’ajouter ici.';
+      : vue === 'favoris' ? 'Aucun favori pour l’instant. Touchez le cœur à côté d’un morceau pour l’ajouter ici.'
+        : importEnCours ? 'Les morceaux arrivent…' : 'Aucun morceau dans cette liste.';
   }
 }
 
@@ -474,13 +536,12 @@ function marquerActuel() {
   }
 }
 
-for (const bouton of $('vues').querySelectorAll('button')) {
-  bouton.addEventListener('click', () => {
-    if (bouton.dataset.vue === vue) return;
-    choisirVue(bouton.dataset.vue);
-    sauver(400);
-  });
-}
+$('vues').addEventListener('click', (e) => {
+  const bouton = e.target.closest('[data-vue]');
+  if (!bouton || bouton.dataset.vue === vue) return;
+  choisirVue(bouton.dataset.vue);
+  sauver(400);
+});
 
 for (const bouton of $('tri').querySelectorAll('button')) {
   bouton.addEventListener('click', () => {
@@ -511,6 +572,166 @@ $('liste').addEventListener('click', (e) => {
   if (id === lecteur.courant) return lecteur.basculer();
   ecouter(id);
 });
+
+// ───────────── Listes : création, modification, copie des morceaux ─────────────
+
+const feuille = creerFeuille(source, calme);
+let importEnCours = false;
+let copies = Promise.resolve(); // une copie à la fois
+
+function rafraichirListes() {
+  classer();
+  majListes();
+  if (!$('vues').querySelector(`[data-vue="${CSS.escape(vue)}"]`)) vue = 'tout';
+  lecteur.definirPortee(idsJouables());
+  majEnsuite();
+}
+
+$('btn-plus').addEventListener('click', async () => {
+  const choix = await feuille.ouvrir();
+  if (!choix) return;
+  const nom = choix.nom || 'Clés USB';
+  let liste;
+  try {
+    liste = { dossier: await source.creerDossier(nom), nom, morceaux: [] };
+  } catch {
+    return annoncer('La liste n’a pas pu être créée.', true);
+  }
+  donnees.listes.push(liste);
+  importEnCours = true;
+  rafraichirListes();
+  choisirVue(vueDe(liste));
+  sauver();
+  importer(liste, choix.emplacements);
+});
+
+$('btn-modifier').addEventListener('click', async () => {
+  const cle = vue;
+  const liste = listeDe(cle);
+  const choix = await feuille.ouvrir({ nom: nomVue(cle), fixe: !liste });
+  if (!choix) return;
+  if (choix.supprimer) {
+    donnees.listes = donnees.listes.filter((l) => l !== liste);
+    donnees.listesRetirees.push(liste);
+    if (vueJouee === cle) vueJouee = 'tout';
+    vue = 'tout';
+  } else if (choix.nom) {
+    if (liste) liste.nom = choix.nom;
+    else donnees.nomOrigine = choix.nom;
+  }
+  rafraichirListes();
+  choisirVue(vue);
+  sauver();
+  if (choix.emplacements?.length) importer(liste, choix.emplacements);
+});
+
+let effacement = 0;
+function annoncer(texte, passager) {
+  clearTimeout(effacement);
+  $('avancement').textContent = texte;
+  $('avancement').hidden = false;
+  if (passager) effacement = setTimeout(() => { $('avancement').hidden = true; }, 9000);
+}
+
+// Même nom (à la numérotation près), même taille, même contenu au milieu : c'est le même morceau.
+const cleNom = (chemin) => chemin.split('/').pop().replace(/ \(\d+\)(?=\.[^.]+$)/, '').normalize('NFC').toLowerCase();
+
+async function dejaLa(ids, fichier) {
+  const extrait = async (f) => new Uint8Array(await f.slice(f.size >> 1, (f.size >> 1) + 65536).arrayBuffer());
+  let voulu;
+  for (const id of ids || []) {
+    let connu;
+    try {
+      connu = await source.getFile(id);
+      if (connu.size !== fichier.size) continue;
+      connu = await extrait(connu);
+    } catch {
+      continue;
+    }
+    voulu ??= await extrait(fichier);
+    if (connu.every((octet, i) => octet === voulu[i])) return id;
+  }
+  return null;
+}
+
+function importer(liste, emplacements) {
+  copies = copies.then(() => copier(liste, emplacements)).catch(() => {});
+}
+
+// Copie les morceaux dans le dossier de la liste. Ceux qui sont déjà dans la bibliothèque ne sont
+// pas recopiés : la liste les désigne. Relancer une copie interrompue reprend donc où elle en était.
+async function copier(liste, emplacements) {
+  const fichiers = emplacements.flatMap((e) => e.fichiers);
+  const connus = new Map();
+  const noter = (id) => {
+    const cle = cleNom(id);
+    if (connus.has(cle)) connus.get(cle).push(id);
+    else connus.set(cle, [id]);
+  };
+  for (const id of pistes.keys()) noter(id);
+
+  importEnCours = true;
+  $('btn-dossier').disabled = true;
+  let faits = 0;
+  let rates = 0;
+  let daffilee = 0;
+  let arret = '';
+  let dernier = performance.now();
+
+  const montrer = () => {
+    dernier = performance.now();
+    rafraichirListes();
+    majCompteurs();
+    majCompte();
+    activer($('vues'), $('vues').querySelector(`[data-vue="${CSS.escape(vue)}"]`), false);
+    // La liste affichée se complète, sauf si quelqu'un est en train de la parcourir.
+    if ((vue === 'tout' || vue === vueDe(liste)) && $('defilant').scrollTop < 40) afficherListe(false);
+    sauver();
+  };
+
+  for (const { chemin, lire } of fichiers) {
+    if (!donnees.listes.includes(liste)) {
+      arret = 'supprimee';
+      break;
+    }
+    annoncer(`Copie de la musique… ${++faits} sur ${fichiers.length}${estIPad ? '' : '. Laissez la clé branchée.'}`);
+    try {
+      const fichier = await lire();
+      const present = await dejaLa(connus.get(cleNom(chemin)), fichier);
+      if (present) {
+        if (!present.startsWith(`${liste.dossier}/`) && !liste.morceaux.includes(present)) liste.morceaux.push(present);
+      } else {
+        const p = { id: await source.ajouterFichier(liste.dossier, chemin, fichier) };
+        appliquerMeta(p);
+        pistes.set(p.id, p);
+        noter(p.id);
+        await lireMeta(p);
+      }
+      daffilee = 0;
+    } catch (e) {
+      rates++;
+      if (e.name === 'QuotaExceededError') arret = 'place';
+      else if (++daffilee >= 3) arret = 'coupee';
+      if (arret) break;
+    }
+    if (performance.now() - dernier > 4000) montrer();
+  }
+
+  importEnCours = false;
+  $('btn-dossier').disabled = false;
+  montrer();
+  sauverMeta();
+  annoncer({
+    supprimee: 'Copie arrêtée.',
+    place: 'Il n’y a plus assez de place pour copier toute la musique.',
+    coupee: 'La copie s’est arrêtée. Rebranchez la clé, puis ajoutez-la à nouveau avec « Modifier ».',
+  }[arret] || (rates
+    ? `C’est prêt, sauf ${rates} ${rates > 1 ? 'morceaux illisibles' : 'morceau illisible'}.`
+    : `C’est prêt !${estIPad ? '' : ' Vous pouvez retirer la clé.'}`), true);
+}
+
+// Fermer la page pendant une copie l'interrompt : Chrome demande confirmation.
+addEventListener('beforeunload', (e) => { if (importEnCours) e.preventDefault(); });
 
 // ───────────── Favoris ─────────────
 
@@ -743,7 +964,7 @@ barre.addEventListener('keydown', (e) => {
 
 // Barre d'espace : lecture / pause, sauf pendant une saisie.
 addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || etat !== 'pret') return;
+  if (e.code !== 'Space' || e.repeat || etat !== 'pret' || feuille.ouverte) return;
   if (e.target.closest('input, button, select, textarea')) return;
   e.preventDefault();
   lectureOuPause();
@@ -771,12 +992,10 @@ $('import').addEventListener('change', async () => {
   const choisis = [...$('import').files];
   $('import').value = '';
   if (!choisis.length || !source.addFiles) return;
-  const avancement = $('avancement');
-  avancement.hidden = false;
   await source.addFiles(choisis, (i, total) => {
-    avancement.textContent = `Ajout des morceaux… ${i} sur ${total}`;
+    annoncer(`Ajout des morceaux… ${i} sur ${total}`);
   });
-  avancement.hidden = true;
+  $('avancement').hidden = true;
   await charger();
 });
 

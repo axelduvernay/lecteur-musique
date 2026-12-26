@@ -1,7 +1,7 @@
 // Service worker : garde les fichiers de l'app pour un lancement rapide, même sans réseau.
 // À CHAQUE MISE EN LIGNE : augmenter le numéro de VERSION, sinon la mise à jour n'arrive pas.
 
-const VERSION = 'lecteur-v5';
+const VERSION = 'lecteur-v6';
 
 const FICHIERS = [
   './',
@@ -12,6 +12,7 @@ const FICHIERS = [
   'js/app.js',
   'js/admin.js',
   'js/donnees.js',
+  'js/feuille.js',
   'js/kv.js',
   'js/lecteur.js',
   'js/niveau.js',

@@ -20,13 +20,13 @@
 
 ## Accès aux fichiers
 Couche « source » commune, 2 implémentations choisies par détection (`'showDirectoryPicker' in window`) :
-`listTracks()`, `getFile(id)`, `readData()`, `writeData(data)`.
+`listTracks()`, `getFile(id)`, `readData()`, `writeData(data)`, et pour les listes `choisirEmplacement()`, `creerDossier(nom)`, `ajouterFichier(dossier, chemin, fichier)`.
 
 ### PC — Chrome (File System Access API)
 - « Définir le dossier » : `showDirectoryPicker({ mode: 'readwrite' })`. Le handle est gardé dans IndexedDB ; aux lancements suivants `queryPermission` / `requestPermission`.
 - Permission perdue : écran avec un seul bouton « Autoriser l'accès à ma musique ».
 - Le dossier est rescanné à chaque lancement.
-- Données de l'app (favoris, morceaux masqués, volume, vue) dans `.lecteur-data.json` à la racine du dossier musique (choix gardé plutôt que le `localStorage` du brief : les favoris suivent le dossier).
+- Données de l'app (favoris, morceaux masqués, listes, volume, vue) dans `.lecteur-data.json` à la racine du dossier musique (choix gardé plutôt que le `localStorage` du brief : les favoris suivent le dossier).
 
 ### iPad — Safari
 - « Ajouter des morceaux » : `<input type="file" multiple>`, copie dans l'OPFS, `navigator.storage.persist()`. Données de l'app dans l'OPFS aussi.
@@ -36,6 +36,10 @@ Couche « source » commune, 2 implémentations choisies par détection (`'showD
 ## Interface (un seul écran)
 - **En-tête** : message d'accueil en machine à écrire (« Salut Rico ! » puis, en italique, « On écoute quoi ce matin / cet après-midi / ce soir ? »), curseur orange qui s'efface ; bouton « Définir le dossier » (iPad : « Ajouter des morceaux »).
 - **Vues** : « Favoris » et « Tout » avec le nombre de morceaux (barre latérale ; contrôle segmenté sous 1180 px). La vue est mémorisée.
+- **Listes** (demande d'Axel, 26 déc. 2026 : musique de clés USB à part) : « + Nouvelle liste » sous « Tout » ouvre une petite fenêtre (`<dialog>`) : un ou plusieurs emplacements (clé, dossier), un nom, « Créer la liste ». Les morceaux sont **copiés** dans `<dossier musique>/<nom de la liste>/` : la clé peut être retirée, aucune permission de plus. « Tout » montre toujours tout.
+  - Dès qu'une liste existe, la musique d'origine (hors dossiers de listes) apparaît d'elle-même dans la liste « Ma musique », renommable.
+  - Un morceau déjà présent (même nom, même taille, même contenu) n'est pas recopié : la liste le désigne (`morceaux`). Reprendre une copie interrompue = rajouter la même clé avec « Modifier ».
+  - « Modifier » (à côté du nombre de morceaux) : renommer, ajouter un emplacement, supprimer. Supprimer une liste **n'efface aucun fichier** : elle passe dans `listesRetirees`, `admin.html` permet de la remettre.
 - **Liste** : titre, artiste, durée ; clic = lecture (clic sur le morceau en cours = pause) ; morceau en cours en orange + égaliseur animé ; cœur par ligne (au survol sur PC, toujours visible si favori ou sur écran tactile) ; recherche sans accents ; tri Titre / Artiste.
 - **Lecteur** : vinyle qui tourne, titre, artiste, barre de progression (clic ou glissement pour se déplacer), aléatoire · précédent · lecture/pause · suivant · favori, volume, « Ensuite : … ». Sous 860 px : barre flottante en bas.
 - **Aléatoire** : actif à chaque lancement. Un morceau ne repasse pas tant que tous les autres de la vue ne sont pas passés, **même d'un lancement à l'autre** et même après un clic sur un morceau (mémoire `tour` dans IndexedDB). À la fin d'un tour, les derniers morceaux entendus (jusqu'à 25, un tiers de la vue au plus) attendent le tour suivant. « Précédent » : morceau d'avant, ou début du morceau si plus de 3 s écoulées. « Lecture aléatoire » lance l'aléatoire sur la vue affichée.
@@ -55,12 +59,13 @@ Couche « source » commune, 2 implémentations choisies par détection (`'showD
 - Français simple, aucun jargon.
 
 ## Hors périmètre
-Ajout de musique à distance, cloud, comptes, pochettes, playlists (hors favoris), égaliseur.
+Ajout de musique à distance, cloud, comptes, pochettes, playlists composées morceau par morceau (hors favoris et listes importées), égaliseur.
 
 ## Code
 - `index.html`, `style.css` · `js/app.js` : état et interface · `js/lecteur.js` : `<audio>`, aléatoire, historique, « Ensuite ».
 - `js/source.js` → `js/source-pc.js` (dossier) ou `js/source-ipad.js` (OPFS, + `js/opfs-worker.js` pour les vieux Safari).
 - `js/niveau.js` : mesure du niveau sonore (ITU-R BS.1770), vérifiée contre `ffmpeg -af ebur128`.
+- `js/feuille.js` : fenêtre « Nouvelle liste » / « Modifier la liste » (la copie elle-même est dans `app.js`).
 - `js/tags.js` : titre, artiste et durée (ID3v2 / ID3v1 / MP4 / WAV), écrit pour le projet, aucune lib externe.
 - `js/kv.js` : IndexedDB (dossier choisi, clé `tour` : mémoire de l'aléatoire, clé `meta` : `[titre, artiste, durée, niveau]` déjà lus) · `js/donnees.js` : données et replis de nom.
 - `admin.html`, `js/admin.js` · `sw.js` : cache.
